@@ -1885,6 +1885,11 @@ func (bc *BlockChain) insertChain(chain types.Blocks, verifySeals bool) (int, er
 				log.Error("Please file an issue, skip known block execution without receipt",
 					"hash", block.Hash(), "number", block.NumberU64())
 			}
+			// PoSV: ignore a known block not heavier than the head, as the left trim does.
+			if bc.posvIgnoresKnown(block) {
+				stats.ignored++
+				continue
+			}
 			if err := bc.writeKnownBlock(block); err != nil {
 				return it.index, err
 			}

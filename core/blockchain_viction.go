@@ -437,6 +437,17 @@ func (bc *BlockChain) posvKnownWithReceipts(block *types.Block) bool {
 	return bc.chainConfig.Posv != nil && bc.chainConfig.IsViction() && rawdb.HasReceipts(bc.db, block.Hash(), block.NumberU64())
 }
 
+// posvIgnoresKnown reports whether a known block in the middle of a batch must not become
+// the head, because it is not heavier. The head itself is not ignored: a replay that reaches
+// it still announces it.
+func (bc *BlockChain) posvIgnoresKnown(block *types.Block) bool {
+	head := bc.CurrentBlock()
+	if bc.posvEngine() == nil || block.Hash() == head.Hash() {
+		return false
+	}
+	return bc.GetTd(block.Hash(), block.NumberU64()).Cmp(bc.GetTd(head.Hash(), head.NumberU64())) <= 0
+}
+
 // posvReplaysHead reports whether block is the PoSV head itself, executed again by a
 // replay restoring its receipts: it stays canonical, without the equal-TD coin flip
 // or a reorg onto itself. Other chains report false and keep upstream's choice.

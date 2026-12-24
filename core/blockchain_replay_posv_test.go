@@ -567,6 +567,54 @@ func TestPosvReplayReceiptlessBranch(t *testing.T) {
 	}
 }
 
+// TestPosvReplayKnownBranchKeepsHeavierHead: one batch replays #1 and goes on with a side
+// branch whose first blocks are known. The head leaves #5 only for a heavier branch.
+func TestPosvReplayKnownBranchKeepsHeavierHead(t *testing.T) {
+	tests := []struct {
+		name        string
+		known, sent int // side blocks from #2 executed before, and sent in the batch
+		moves       bool
+	}{
+		{"lighter", 2, 2, false},
+		{"equal", 4, 4, false},
+		{"last known block is heavier", 5, 5, true},
+		{"new blocks make it heavier", 2, 5, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newElectionTest(t)
+			first := e.build(e.genesis, map[common.Address]int64{electionC: 700}, nil)
+			main := append([]*types.Block{first}, e.extend(first, 4)...)
+			side := []*types.Block{first, e.build(first, map[common.Address]int64{electionC: 800}, nil)}
+			side = append(side, e.extend(side[1], 4)...)
+
+			bc := e.newChain(nil)
+			defer bc.Stop()
+			insertElectionBlocks(t, bc, main...)
+			insertElectionBlocks(t, bc, side[:tt.known+1]...)
+			// The side branch may have won: go back to #5, as a repair of the head does.
+			if err := bc.writeKnownBlock(main[4]); err != nil {
+				t.Fatal(err)
+			}
+			rawdb.DeleteReceipts(e.db, first.Hash(), 1)
+			insertElectionBlocks(t, bc, side[:tt.sent+1]...)
+
+			want := main
+			if tt.moves {
+				want = side[:tt.sent+1]
+			}
+			if head := bc.CurrentBlock(); head.Hash() != want[len(want)-1].Hash() {
+				t.Errorf("head = #%v %x, want #%d", head.Number(), head.Hash(), len(want))
+			}
+			for _, b := range want {
+				if bc.GetCanonicalHash(b.NumberU64()) != b.Hash() {
+					t.Errorf("#%v is not canonical", b.Number())
+				}
+			}
+		})
+	}
+}
+
 // TestPosvReplayFalseBlockRefused: with #1 waiting for a replay, a branch starts with a false
 // empty block, which has the root of its parent or of the canonical block. Its blocks are
 // stored first, so they must also be executed when they arrive again.
@@ -862,6 +910,8 @@ func TestPosvReplayKnownBlocksNotReported(t *testing.T) {
 	defer log.Root().SetHandler(log.Root().GetHandler())
 	log.Root().SetHandler(log.StreamHandler(&logged, log.LogfmtFormat()))
 	executed := countExecutions(bc)
+	headCh := make(chan ChainHeadEvent, 1)
+	defer bc.SubscribeChainHeadEvent(headCh).Unsubscribe()
 	if n, err := bc.InsertChain(f.span(replayDexBlock, 15)); err != nil {
 		t.Fatalf("re-import #%d..#15: block #%d: %v", replayDexBlock, replayDexBlock+n, err)
 	}
@@ -876,8 +926,8 @@ func TestPosvReplayKnownBlocksNotReported(t *testing.T) {
 	if reported != 0 {
 		t.Errorf("%d known blocks with receipts reported as skipped without receipts", reported)
 	}
-	if bc.CurrentBlock().Hash() != f.blocks[15].Hash() {
-		t.Errorf("head #%v, want #15", bc.CurrentBlock().Number())
+	if bc.CurrentBlock().Hash() != f.blocks[15].Hash() || len(headCh) != 1 {
+		t.Errorf("head #%v announced %d times, want #15 once", bc.CurrentBlock().Number(), len(headCh))
 	}
 }
 
