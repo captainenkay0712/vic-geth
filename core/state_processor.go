@@ -201,8 +201,13 @@ func ApplyTransaction(config *params.ChainConfig, bc ChainContext, author *commo
 	// Create a new context to be used in the EVM environment
 	blockContext := NewEVMBlockContext(header, bc, author)
 	vmenv := vm.NewEVM(blockContext, vm.TxContext{}, statedb, config, cfg)
-	// Standalone path (miner / chain_makers): no per-block fee pool is threaded,
-	// so sponsored VRC25 accounting is not applied here. Live blocks are all
-	// post-Atlas, where capacity is read directly from state in vrc25BuyGas.
-	return applyTransaction(msg, config, bc, author, gp, statedb, header, tx, usedGas, vmenv, nil)
+	receipt, err := applyTransaction(msg, config, bc, author, gp, statedb, header, tx, usedGas, vmenv, nil)
+	if err != nil {
+		return nil, err
+	}
+	// PoSV: run the post-transaction hook that Process runs on import.
+	if err := posvPostApplyTransaction(config, statedb, header, tx, msg, receipt); err != nil {
+		return nil, err
+	}
+	return receipt, nil
 }
