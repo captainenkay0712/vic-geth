@@ -424,7 +424,13 @@ func (pool *TxPool) SetGasPrice(price *big.Int) {
 	defer pool.mu.Unlock()
 
 	pool.gasPrice = price
-	for _, tx := range pool.priced.Cap(price, pool.locals) {
+	drop := pool.priced.Cap(price, pool.locals)
+	// PoSV: keep transactions exempt from the price check at admission.
+	remove := pool.posvWithoutExempt(drop)
+	for _, tx := range types.TxDifference(drop, remove) {
+		pool.priced.Put(tx)
+	}
+	for _, tx := range remove {
 		pool.removeTx(tx.Hash(), false)
 	}
 	log.Info("Transaction pool price threshold updated", "price", price)
