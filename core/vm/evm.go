@@ -1,4 +1,7 @@
 // Copyright 2014 The go-ethereum Authors
+// (original work)
+// Copyright 2025 The Viction Authors
+// (modifications)
 // This file is part of the go-ethereum library.
 //
 // The go-ethereum library is free software: you can redistribute it and/or modify
@@ -398,8 +401,9 @@ func (evm *EVM) StaticCall(caller ContractRef, addr common.Address, input []byte
 	// This doesn't matter on Mainnet, where all empties are gone at the time of Byzantium,
 	// but is the correct thing to do and matters on other networks, in tests, and potential
 	// future scenarios.
-	// On Viction, historical data is not fully compatible with this touch until TIP2021.
-	if !evm.ChainConfig().IsViction() || evm.ChainConfig().IsTIP2021(evm.Context.BlockNumber) {
+	// Pre-TIP2021: Viction blocks were produced without this touch and without write protection.
+	isPreTIP2021 := evm.chainConfig.IsViction() && !evm.chainRules.IsTIP2021
+	if !isPreTIP2021 {
 		evm.StateDB.AddBalance(addr, big0)
 	}
 
@@ -414,11 +418,7 @@ func (evm *EVM) StaticCall(caller ContractRef, addr common.Address, input []byte
 		// The contract is a scoped environment for this execution context only.
 		contract := NewContract(caller, AccountRef(addrCopy), new(big.Int), gas)
 		contract.SetCallCode(&addrCopy, evm.StateDB.GetCodeHash(addrCopy), evm.StateDB.GetCode(addrCopy))
-		if evm.ChainConfig().IsTIPNativeTrading(evm.Context.BlockNumber) {
-			ret, err = run(evm, contract, input, evm.ChainConfig().IsTIP2021(evm.Context.BlockNumber))
-		} else {
-			ret, err = run(evm, contract, input, true)
-		}
+		ret, err = run(evm, contract, input, !isPreTIP2021)
 		gas = contract.Gas
 	}
 	if err != nil {

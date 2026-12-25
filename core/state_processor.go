@@ -201,12 +201,14 @@ func ApplyTransaction(config *params.ChainConfig, bc ChainContext, author *commo
 	// Create a new context to be used in the EVM environment
 	blockContext := NewEVMBlockContext(header, bc, author)
 	vmenv := vm.NewEVM(blockContext, vm.TxContext{}, statedb, config, cfg)
+	// PoSV: read the token capacity before the transaction changes it.
+	vp := posvPreApplyTransaction(config, statedb, header, tx)
 	receipt, err := applyTransaction(msg, config, bc, author, gp, statedb, header, tx, usedGas, vmenv, nil)
 	if err != nil {
 		return nil, err
 	}
 	// PoSV: run the post-transaction hook that Process runs on import.
-	if err := posvPostApplyTransaction(config, statedb, header, tx, msg, receipt); err != nil {
+	if err := vp.PostApplyTransaction(tx, msg, statedb, receipt.GasUsed, receipt.Status == types.ReceiptStatusFailed); err != nil {
 		return nil, err
 	}
 	return receipt, nil
