@@ -63,6 +63,8 @@ func (s *posvAttestTestBackend) PosvSignBlock(block *types.Block) error { return
 
 func (s *posvAttestTestBackend) PosvVerifyCreator(block *types.Block) error { return nil }
 
+func (s *posvAttestTestBackend) PosvAwaitsParentState(block *types.Block) bool { return false }
+
 // makeChain creates a chain of n blocks starting at and including parent.
 // the returned hash chain is ordered head->parent. In addition, every 3rd block
 // contains a transaction and every 5th an uncle to allow testing correct block
